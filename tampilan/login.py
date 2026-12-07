@@ -140,7 +140,13 @@ def render() -> None:
         with brand:
             _panel_brand()
         with formulir:
-            if auth.pendaftaran_terbuka():
+            try:
+                _pendaftaran_terbuka = auth.pendaftaran_terbuka()
+            except Exception as exc:
+                st.error(f"{type(exc).__name__}: {exc}")
+                st.exception(exc)
+                st.stop()
+            if _pendaftaran_terbuka:
                 st.markdown(
                     '<div class="bk-auth-hint">'
                     '<span class="bk-auth-hint-icon">i</span>'
