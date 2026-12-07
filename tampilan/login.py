@@ -90,6 +90,10 @@ def _kartu_daftar() -> None:
     except auth.KesalahanAutentikasi as exc:
         st.error(str(exc))
         return
+    except Exception as exc:
+        st.error(f"{type(exc).__name__}: {exc}")
+        st.exception(exc)
+        return
 
     auth.buka_sesi(pengguna)
     ui.set_flash("success", f"Akun {pengguna['username']} berhasil dibuat. Selamat datang!")
