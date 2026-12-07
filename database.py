@@ -94,6 +94,18 @@ def koneksi():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 15000")
+    # Pastikan skema tersedia pada setiap koneksi (idempoten).
+    try:
+        ada = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pengguna'"
+        ).fetchone()
+        if not ada:
+            conn.executescript(SKEMA)
+            _pastikan_skema_pengguna(conn)
+            _pastikan_counter(conn)
+            conn.commit()
+    except sqlite3.OperationalError:
+        pass
     try:
         yield conn
         conn.commit()
@@ -545,31 +557,45 @@ def _pastikan_skema_pengguna(conn: sqlite3.Connection) -> None:
 
 def init_db(seed: bool = True) -> None:
     """Membuat skema, kursi awal, dan (opsional) data contoh pada database baru."""
-    print(f"[init_db] lokasi_database={lokasi_database()} exists={lokasi_database().exists()}", flush=True)
-    database_baru = not lokasi_database().exists()
-    with koneksi() as conn:
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.executescript(SKEMA)
-        _pastikan_skema_pengguna(conn)
-        _pastikan_counter(conn)
+    for _percobaan in range(2):
+        try:
+            print(f"[init_db] lokasi_database={lokasi_database()} exists={lokasi_database().exists()}", flush=True)
+            database_baru = not lokasi_database().exists()
+            with koneksi() as conn:
+                try:
+                    conn.execute("PRAGMA journal_mode = WAL")
+                except sqlite3.OperationalError:
+                    pass
+                conn.executescript(SKEMA)
+                _pastikan_skema_pengguna(conn)
+                _pastikan_counter(conn)
 
-        jumlah_kursi = conn.execute("SELECT COUNT(*) AS n FROM kursi").fetchone()["n"]
-        if jumlah_kursi == 0:
-            for i in range(1, 9):
-                conn.execute(
-                    "INSERT INTO kursi (nomor_kursi, status_aktif) VALUES (?, 1)",
-                    (f"K{i}",),
-                )
+                jumlah_kursi = conn.execute("SELECT COUNT(*) AS n FROM kursi").fetchone()["n"]
+                if jumlah_kursi == 0:
+                    for i in range(1, 9):
+                        conn.execute(
+                            "INSERT INTO kursi (nomor_kursi, status_aktif) VALUES (?, 1)",
+                            (f"K{i}",),
+                        )
 
-        jumlah_pelanggan = conn.execute(
-            "SELECT COUNT(*) AS n FROM pelanggan"
-        ).fetchone()["n"]
-        if seed and database_baru and jumlah_pelanggan == 0:
-            _isi_data_contoh(conn)
+                jumlah_pelanggan = conn.execute(
+                    "SELECT COUNT(*) AS n FROM pelanggan"
+                ).fetchone()["n"]
+                if seed and database_baru and jumlah_pelanggan == 0:
+                    _isi_data_contoh(conn)
 
-        _pastikan_jadwal(conn)
-        _pastikan_kolom_pelaku(conn)
-        _sinkron_counter(conn)
+                _pastikan_jadwal(conn)
+                _pastikan_kolom_pelaku(conn)
+                _sinkron_counter(conn)
+            return
+        except sqlite3.OperationalError as exc:
+            print(f"[init_db] error={exc}", flush=True)
+            if _percobaan == 0:
+                global _FORCE_TEMP, _BASE_DIR_WRITABLE
+                _FORCE_TEMP = True
+                _BASE_DIR_WRITABLE = False
+                continue
+            raise
 
 
 def _isi_data_contoh(conn: sqlite3.Connection) -> None:
