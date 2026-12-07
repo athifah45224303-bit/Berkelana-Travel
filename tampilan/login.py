@@ -91,8 +91,9 @@ def _kartu_daftar() -> None:
         st.error(str(exc))
         return
     except Exception as exc:
-        st.error(f"{type(exc).__name__}: {exc}")
-        st.exception(exc)
+        st.error("Tidak dapat membuat akun saat ini. Coba lagi atau hubungi "
+                "Administrator.")
+        print(f"Daftar akun gagal: {type(exc).__name__}: {exc}", flush=True)
         return
 
     auth.buka_sesi(pengguna)
@@ -143,9 +144,10 @@ def render() -> None:
             try:
                 _pendaftaran_terbuka = auth.pendaftaran_terbuka()
             except Exception as exc:
-                st.error(f"{type(exc).__name__}: {exc}")
-                st.exception(exc)
+                st.error("Tidak dapat memeriksa akun. Coba muat ulang halaman.")
+                print(f"Pengecekan akun gagal: {type(exc).__name__}: {exc}", flush=True)
                 st.stop()
+
             if _pendaftaran_terbuka:
                 st.markdown(
                     '<div class="bk-auth-hint">'

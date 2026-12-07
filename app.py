@@ -48,14 +48,6 @@ _siapkan_aplikasi()
 
 ui.terapkan_css()
 
-# Diagnostik sementara untuk deploy
-try:
-    with st.sidebar:
-        st.caption(f"DB: {db.lokasi_database()}")
-        st.caption(f"rute={len(db.daftar_rute())} pelanggan={len(db.daftar_pelanggan())} pemesanan={len(db.daftar_pemesanan())}")
-except Exception as exc:
-    st.sidebar.caption(f"diag error: {exc}")
-
 HALAMAN = {
     "Dashboard": ("lihat_dashboard", dashboard.render),
     "Pelanggan": ("kelola_data", pelanggan.render),

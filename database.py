@@ -559,7 +559,6 @@ def init_db(seed: bool = True) -> None:
     """Membuat skema, kursi awal, dan (opsional) data contoh pada database baru."""
     for _percobaan in range(2):
         try:
-            print(f"[init_db] lokasi_database={lokasi_database()} exists={lokasi_database().exists()}", flush=True)
             database_baru = not lokasi_database().exists()
             with koneksi() as conn:
                 try:
@@ -592,7 +591,7 @@ def init_db(seed: bool = True) -> None:
                 _sinkron_counter(conn)
             return
         except sqlite3.OperationalError as exc:
-            print(f"[init_db] error={exc}", flush=True)
+            print(f"Memulai database di lokasi cadangan: {lokasi_database()} ({exc})", flush=True)
             if _percobaan == 0:
                 global _FORCE_TEMP, _BASE_DIR_WRITABLE
                 _FORCE_TEMP = True
@@ -819,7 +818,7 @@ def jumlah_pengguna() -> int:
         try:
             return int(conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"])
         except sqlite3.OperationalError as exc:
-            print(f"[jumlah_pengguna] error={exc} lokasi={lokasi_database()}", flush=True)
+            print(f"Pengguna tidak tersedia di {lokasi_database()} ({exc}); menyiapkan ulang", flush=True)
             # Skema belum tersedia (mis. DB kosong/korup): inisialisasi ulang.
             init_db(seed=False)
             return int(conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"])

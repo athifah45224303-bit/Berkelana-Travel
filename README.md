@@ -109,7 +109,7 @@ sidebar dengan memasukkan sandi lama.
 | **P11** | Masuk, keluar, ganti sandi, hash sandi | Login bcrypt, logout, **ganti kata sandi sendiri** untuk semua peran, **reset sandi oleh Administrator** tanpa sandi lama, sandi salah ditolak |
 | **P12** | Atur izin peran, catat pelaku | Tiga peran dengan guard berlapis, kolom **Pelaku** (username + peran) di log |
 | **P13** | Dasbor dan laporan per periode | Dasbor indikator + **laporan periode** dengan unduh CSV |
-| **P14** | Uji aplikasi | 95 tes otomatis (`unittest` + `AppTest`), termasuk uji izin antarmuka |
+| **P14** | Uji aplikasi | 99 tes otomatis (`unittest` + `AppTest`), termasuk uji izin antarmuka |
 | **P15** | Siapkan demo | Jalankan `streamlit run app.py`, akun awal dari pendaftaran pertama |
 
 Izin diperiksa di tiga lapis: menu sidebar difilter sesuai peran, halaman
@@ -159,7 +159,7 @@ sementara, sehingga tidak mengubah data aplikasi:
 python -m unittest discover -s tests -v
 ```
 
-Cakupan pengujian (95 skenario):
+Cakupan pengujian (99 skenario):
 
 - Pelanggan ganda dan validasi nomor telepon
 - Validasi rute (kota asal ≠ tujuan, tarif > 0, rute ganda ditolak)
@@ -200,6 +200,7 @@ Cakupan pengujian (95 skenario):
 - Uji antarmuka: Kelola Pengguna tertutup bagi Petugas & Pimpinan, terbuka bagi Administrator
 - Uji antarmuka: Administrator mereset sandi pengguna lain dari Kelola Pengguna; akun sendiri memakai panel sidebar
 - Uji antarmuka: kolom Pelaku tampil di Log Aktivitas dan bisa dibuka Petugas
+- Penolakan aksi tanpa izin: `batalkan_pemesanan` dan `kelola_pengguna` hanya boleh berhasil lewat matriks izin Administrator (4 skenario di `test_aksizin.py`)
 - Uji antarmuka: tombol pembatalan pemesanan tidak ada untuk Petugas & Pimpinan
 - Log mencatat pelaku sebagai `username (peran)`; tanpa sesi memakai `sistem`
 - Rekap laporan periode cocok dengan daftar pemesanan (total, per rute, rata-rata, periode kosong)
@@ -235,7 +236,9 @@ berkelana_travel/
 │   └── kreator.py          # Identitas tim kreator
 ├── tests/
 │   ├── test_database.py    # 34 pengujian aturan bisnis
-│   └── test_auth.py        # 22 pengujian autentikasi & pengguna
+│   ├── test_auth.py        # 22 pengujian autentikasi & pengguna
+│   ├── test_aksizin.py     # 4 pengujian penolakan aksi tanpa izin
+│   └── test_laporan.py     # 3 pengujian rekap laporan periode
 ├── .streamlit/
 │   └── config.toml         # Tema warna aplikasi
 ├── requirements.txt
