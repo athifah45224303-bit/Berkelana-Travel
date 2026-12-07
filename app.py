@@ -60,10 +60,6 @@ HALAMAN = {
     "Kreator": ("lihat_kreator", kreator.render),
 }
 
-HALAMAN_TERSEDIA = [
-    nama for nama, (izin, _) in HALAMAN.items() if auth.boleh(izin)
-]
-
 with st.sidebar:
     ui.sidebar_brand()
 
@@ -75,6 +71,10 @@ db.set_pelaku(
     auth.pengguna_sekarang(),
     auth.label_peran(auth.peran_sekarang()),
 )
+
+HALAMAN_TERSEDIA = [
+    nama for nama, (izin, _) in HALAMAN.items() if auth.boleh(izin)
+]
 
 with st.sidebar:
     if st.session_state.get("navigasi_utama") not in HALAMAN_TERSEDIA:
