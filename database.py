@@ -479,6 +479,20 @@ def _pastikan_skema_pengguna(conn: sqlite3.Connection) -> None:
     """
     kolom = {row[1] for row in conn.execute("PRAGMA table_info(pengguna)")}
     if not kolom:
+        conn.executescript(
+            "CREATE TABLE IF NOT EXISTS pengguna ("
+            "id_user INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "username TEXT NOT NULL COLLATE NOCASE UNIQUE"
+            " CHECK (length(trim(username)) > 0),"
+            "password_hash TEXT NOT NULL CHECK (length(password_hash) > 0),"
+            "peran TEXT NOT NULL DEFAULT 'petugas'"
+            " CHECK (peran IN ('admin', 'petugas', 'pimpinan')),"
+            "aktif INTEGER NOT NULL DEFAULT 1 CHECK (aktif IN (0, 1)),"
+            "dibuat_pada TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),"
+            "login_terakhir TEXT"
+            ");"
+            "CREATE INDEX IF NOT EXISTS idx_pengguna_peran ON pengguna (peran);"
+        )
         return
 
     if "id_user" in kolom:
@@ -531,6 +545,7 @@ def _pastikan_skema_pengguna(conn: sqlite3.Connection) -> None:
 
 def init_db(seed: bool = True) -> None:
     """Membuat skema, kursi awal, dan (opsional) data contoh pada database baru."""
+    print(f"[init_db] lokasi_database={lokasi_database()} exists={lokasi_database().exists()}", flush=True)
     database_baru = not lokasi_database().exists()
     with koneksi() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
@@ -772,7 +787,13 @@ def daftar_pengguna() -> list[dict[str, Any]]:
 
 def jumlah_pengguna() -> int:
     with koneksi() as conn:
-        return int(conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"])
+        try:
+            return int(conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"])
+        except sqlite3.OperationalError as exc:
+            print(f"[jumlah_pengguna] error={exc} lokasi={lokasi_database()}", flush=True)
+            # Skema belum tersedia (mis. DB kosong/korup): inisialisasi ulang.
+            init_db(seed=False)
+            return int(conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"])
 
 
 def cari_pengguna(username: str) -> dict[str, Any] | None:
