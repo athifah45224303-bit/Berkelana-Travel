@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
@@ -32,8 +33,17 @@ class KesalahanBisnis(Exception):
 
 
 def lokasi_database() -> Path:
-    """Lokasi file database. Dapat diubah lewat env BERKELANA_DB (untuk pengujian)."""
-    return Path(os.environ.get("BERKELANA_DB", str(BASE_DIR / NAMA_FILE_DATABASE)))
+    """Lokasi file database. Dapat diubah lewat env BERKELANA_DB (untuk pengujian).
+
+    Direktori sumber aplikasi bisa bersifat hanya-baca (mis. Streamlit Cloud),
+    sehingga bila tidak dapat ditulis, database disimpan di direktori temporer.
+    """
+    if "BERKELANA_DB" in os.environ:
+        return Path(os.environ["BERKELANA_DB"])
+    kandidat = BASE_DIR / NAMA_FILE_DATABASE
+    if os.access(BASE_DIR, os.W_OK):
+        return kandidat
+    return Path(tempfile.gettempdir()) / NAMA_FILE_DATABASE
 
 
 @contextmanager
