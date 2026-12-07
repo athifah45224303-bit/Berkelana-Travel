@@ -79,10 +79,10 @@ def lokasi_database() -> Path:
     if "BERKELANA_DB" in os.environ:
         return Path(os.environ["BERKELANA_DB"])
     if _FORCE_TEMP:
-        return Path(tempfile.gettempdir()) / NAMA_FILE_DATABASE
+        return Path(tempfile.gettempdir()) / "berkelana_cloud.db"
     if _base_dir_writable():
         return BASE_DIR / NAMA_FILE_DATABASE
-    return Path(tempfile.gettempdir()) / NAMA_FILE_DATABASE
+    return Path(tempfile.gettempdir()) / "berkelana_cloud.db"
 
 
 @contextmanager
@@ -581,7 +581,10 @@ def init_db(seed: bool = True) -> None:
                 jumlah_pelanggan = conn.execute(
                     "SELECT COUNT(*) AS n FROM pelanggan"
                 ).fetchone()["n"]
-                if seed and database_baru and jumlah_pelanggan == 0:
+                jumlah_rute = conn.execute(
+                    "SELECT COUNT(*) AS n FROM rute"
+                ).fetchone()["n"]
+                if seed and (jumlah_pelanggan == 0 or jumlah_rute == 0):
                     _isi_data_contoh(conn)
 
                 _pastikan_jadwal(conn)
