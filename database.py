@@ -33,6 +33,7 @@ class KesalahanBisnis(Exception):
 
 
 _BASE_DIR_WRITABLE: "bool | None" = None
+_FORCE_TEMP: bool = False
 
 
 def _base_dir_writable() -> bool:
@@ -40,6 +41,10 @@ def _base_dir_writable() -> bool:
     global _BASE_DIR_WRITABLE
     if _BASE_DIR_WRITABLE is not None:
         return _BASE_DIR_WRITABLE
+    # Streamlit Cloud memasang sumber di /mount (read-only).
+    if str(BASE_DIR).startswith("/mount"):
+        _BASE_DIR_WRITABLE = False
+        return False
     probe = BASE_DIR / ".berkelana_write_test"
     try:
         probe.write_text("x")
@@ -73,6 +78,8 @@ def lokasi_database() -> Path:
     """
     if "BERKELANA_DB" in os.environ:
         return Path(os.environ["BERKELANA_DB"])
+    if _FORCE_TEMP:
+        return Path(tempfile.gettempdir()) / NAMA_FILE_DATABASE
     if _base_dir_writable():
         return BASE_DIR / NAMA_FILE_DATABASE
     return Path(tempfile.gettempdir()) / NAMA_FILE_DATABASE
@@ -680,25 +687,35 @@ def buat_pengguna(
     if not password_hash:
         raise KesalahanBisnis("Hash password tidak boleh kosong.")
     peran_bersih = validasi_peran(peran)
-    with koneksi() as conn:
-        username_bersih = _validasi_username(conn, username)
-        cur = conn.execute(
-            "INSERT INTO pengguna (username, password_hash, peran) "
-            "VALUES (?, ?, ?)",
-            (username_bersih, password_hash, peran_bersih),
-        )
-        _catat_log(
-            conn,
-            "TAMBAH",
-            "PENGGUNA",
-            username_bersih,
-            f"Menambahkan akun pengguna {username_bersih} dengan peran "
-            f"{peran_bersih}.",
-        )
-        row = conn.execute(
-            "SELECT * FROM pengguna WHERE id_user = ?", (cur.lastrowid,)
-        ).fetchone()
-        return dict(row)
+    for _percobaan in range(2):
+        try:
+            with koneksi() as conn:
+                username_bersih = _validasi_username(conn, username)
+                cur = conn.execute(
+                    "INSERT INTO pengguna (username, password_hash, peran) "
+                    "VALUES (?, ?, ?)",
+                    (username_bersih, password_hash, peran_bersih),
+                )
+                _catat_log(
+                    conn,
+                    "TAMBAH",
+                    "PENGGUNA",
+                    username_bersih,
+                    f"Menambahkan akun pengguna {username_bersih} dengan peran "
+                    f"{peran_bersih}.",
+                )
+                row = conn.execute(
+                    "SELECT * FROM pengguna WHERE id_user = ?", (cur.lastrowid,)
+                ).fetchone()
+                return dict(row)
+        except sqlite3.OperationalError:
+            if _percobaan == 0:
+                global _FORCE_TEMP, _BASE_DIR_WRITABLE
+                _FORCE_TEMP = True
+                _BASE_DIR_WRITABLE = False
+                init_db(seed=False)
+                continue
+            raise
 
 
 def jumlah_admin_aktif(conn: sqlite3.Connection) -> int:
