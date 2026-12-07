@@ -51,6 +51,11 @@ def _kartu_daftar() -> None:
         '<p class="bk-auth-sub">Buat akun petugas, hanya butuh satu menit.</p>',
         unsafe_allow_html=True,
     )
+    st.caption(
+        "Akun pertama otomatis menjadi **Administrator**. Setelah itu "
+        "pendaftaran ditutup dan akun baru hanya dibuat lewat menu Kelola "
+        "Pengguna."
+    )
     with st.form("form_daftar", clear_on_submit=True):
         username = st.text_input(
             "Username",
@@ -78,7 +83,7 @@ def _kartu_daftar() -> None:
         st.error("Konfirmasi password tidak sama dengan password.")
         return
     try:
-        pengguna = auth.buat_akun(username, password)
+        pengguna = auth.daftar_akun_awal(username, password)
     except db.KesalahanBisnis as exc:
         st.error(str(exc))
         return
@@ -131,13 +136,12 @@ def render() -> None:
         with brand:
             _panel_brand()
         with formulir:
-            belum_ada_akun = not db.daftar_pengguna()
-            if belum_ada_akun:
+            if auth.pendaftaran_terbuka():
                 st.markdown(
                     '<div class="bk-auth-hint">'
                     '<span class="bk-auth-hint-icon">i</span>'
-                    "<span><b>Belum ada akun.</b> Daftarkan akun petugas pertama "
-                    "untuk mulai memakai sistem.</span></div>",
+                    "<span><b>Belum ada akun.</b> Daftarkan akun administrator "
+                    "pertama untuk mulai memakai sistem.</span></div>",
                     unsafe_allow_html=True,
                 )
                 tab_daftar, tab_masuk = st.tabs(["Daftar", "Masuk"])
@@ -146,11 +150,15 @@ def render() -> None:
                 with tab_masuk:
                     _kartu_masuk()
             else:
-                tab_masuk, tab_daftar = st.tabs(["Masuk", "Daftar"])
-                with tab_masuk:
-                    _kartu_masuk()
-                with tab_daftar:
-                    _kartu_daftar()
+                _kartu_masuk()
+                st.markdown(
+                    '<div class="bk-auth-hint">'
+                    '<span class="bk-auth-hint-icon">i</span>'
+                    "<span><b>Pendaftaran ditutup.</b> Akun baru hanya dapat "
+                    "dibuat Administrator melalui menu Kelola Pengguna.</span>"
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
             st.markdown(
                 '<div class="bk-auth-foot">'
                 "Password disimpan sebagai hash bcrypt, tidak pernah dalam bentuk teks biasa."

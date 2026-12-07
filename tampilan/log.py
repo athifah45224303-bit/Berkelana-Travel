@@ -43,7 +43,7 @@ def render() -> None:
         kiri, tengah, kanan = st.columns([1.6, 1, 1])
         cari = kiri.text_input(
             "Cari log",
-            placeholder="Cari referensi, aksi, atau keterangan...",
+            placeholder="Cari pelaku, referensi, aksi, atau keterangan...",
             key="cari_log",
         )
         entitas = tengah.selectbox(
@@ -83,6 +83,7 @@ def render() -> None:
     tabel = pd.DataFrame(
         {
             "Waktu": df["waktu"].map(waktu_lengkap),
+            "Pelaku": df["pelaku"],
             "Aksi": df["aksi"],
             "Entitas": df["entitas"],
             "Referensi": df["referensi"].fillna("-"),
@@ -108,5 +109,6 @@ def render() -> None:
     )
     st.caption(
         "Log dibuat otomatis setiap kali data pelanggan, rute, kursi, atau pemesanan "
-        "ditambah, diubah, dihapus, atau dibatalkan."
+        "ditambah, diubah, dihapus, atau dibatalkan, lengkap dengan pengguna "
+        "(pelaku) yang melakukannya."
     )

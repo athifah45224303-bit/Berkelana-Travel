@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS counter (
 CREATE TABLE IF NOT EXISTS log_aktivitas (
     id_log      INTEGER PRIMARY KEY AUTOINCREMENT,
     waktu       TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    pelaku      TEXT NOT NULL DEFAULT 'sistem',
     aksi        TEXT NOT NULL,
     entitas     TEXT NOT NULL,
     referensi   TEXT,
@@ -166,11 +167,15 @@ CREATE TABLE IF NOT EXISTS pengguna (
     username       TEXT NOT NULL COLLATE NOCASE UNIQUE
                    CHECK (length(trim(username)) > 0),
     password_hash  TEXT NOT NULL CHECK (length(password_hash) > 0),
+    peran          TEXT NOT NULL DEFAULT 'petugas'
+                   CHECK (peran IN ('admin', 'petugas', 'pimpinan')),
     aktif          INTEGER NOT NULL DEFAULT 1 CHECK (aktif IN (0, 1)),
     dibuat_pada    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     login_terakhir TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_pengguna_peran
+    ON pengguna (peran);
 CREATE INDEX IF NOT EXISTS idx_pelanggan_nama
     ON pelanggan (nama_pelanggan);
 CREATE INDEX IF NOT EXISTS idx_pelanggan_telepon
@@ -219,6 +224,19 @@ END;
 # ---------------------------------------------------------------------------
 
 
+# Pelaku yang dipakai _catat_log. Diisi app.py dari sesi yang sedang login.
+_PELAKU = "sistem"
+
+
+def set_pelaku(username: str | None, peran: str | None = None) -> None:
+    """Menentukan pelaku untuk catatan log berikutnya ("sistem" bila kosong)."""
+    global _PELAKU
+    if not username:
+        _PELAKU = "sistem"
+        return
+    _PELAKU = f"{username} ({peran})" if peran else str(username)
+
+
 def _catat_log(
     conn: sqlite3.Connection,
     aksi: str,
@@ -227,9 +245,20 @@ def _catat_log(
     keterangan: str,
 ) -> None:
     conn.execute(
-        "INSERT INTO log_aktivitas (aksi, entitas, referensi, keterangan) "
-        "VALUES (?, ?, ?, ?)",
-        (aksi, entitas, referensi, keterangan),
+        "INSERT INTO log_aktivitas (pelaku, aksi, entitas, referensi, "
+        "keterangan) VALUES (?, ?, ?, ?, ?)",
+        (_PELAKU, aksi, entitas, referensi, keterangan),
+    )
+
+
+def _pastikan_kolom_pelaku(conn: sqlite3.Connection) -> None:
+    """Menambahkan kolom pelaku pada database lama."""
+    kolom = {row[1] for row in conn.execute("PRAGMA table_info(log_aktivitas)")}
+    if "pelaku" in kolom:
+        return
+    conn.execute(
+        "ALTER TABLE log_aktivitas ADD COLUMN pelaku TEXT NOT NULL "
+        "DEFAULT 'sistem'"
     )
 
 
@@ -388,12 +417,76 @@ def _pastikan_jadwal(conn: sqlite3.Connection) -> None:
         _buat_jadwal_internal(conn, rute["id_rute"], prefix, True)
 
 
+PERAN_TERSEDIA = ("admin", "petugas", "pimpinan")
+
+
+def _pastikan_skema_pengguna(conn: sqlite3.Connection) -> None:
+    """Menyelaraskan tabel `pengguna` dengan skema yang dipakai aplikasi.
+
+    Dua bentuk lama ditangani tanpa menghapus akun:
+    - tabel tanpa kolom `peran` → kolom ditambahkan, akun lama menjadi admin;
+    - tabel versi lama (`id_pengguna`, `nama_lengkap`, `kata_sandi`,
+      `terakhir_masuk`) → dibangun ulang dengan skema sekarang, data disalin.
+    """
+    kolom = {row[1] for row in conn.execute("PRAGMA table_info(pengguna)")}
+    if not kolom:
+        return
+
+    if "id_user" in kolom:
+        if "peran" not in kolom:
+            conn.execute(
+                "ALTER TABLE pengguna ADD COLUMN peran TEXT NOT NULL DEFAULT 'admin'"
+            )
+            _catat_log(
+                conn,
+                "MIGRASI",
+                "PENGGUNA",
+                None,
+                "Menambahkan kolom peran; seluruh akun lama menjadi Administrator.",
+            )
+        return
+
+    id_lama = "id_pengguna" if "id_pengguna" in kolom else "id_user"
+    hash_lama = "kata_sandi" if "kata_sandi" in kolom else "password_hash"
+    login_lama = (
+        "terakhir_masuk" if "terakhir_masuk" in kolom else "login_terakhir"
+    )
+    peran_ekspresi = (
+        "CASE WHEN peran IN ('admin', 'petugas', 'pimpinan') "
+        "THEN peran ELSE 'admin' END"
+        if "peran" in kolom
+        else "'admin'"
+    )
+    aktif_ekspresi = "aktif" if "aktif" in kolom else "1"
+    dibuat_ekspresi = "dibuat_pada" if "dibuat_pada" in kolom else "NULL"
+
+    conn.execute("ALTER TABLE pengguna RENAME TO pengguna_lama")
+    conn.executescript(SKEMA)
+    conn.execute(
+        "INSERT INTO pengguna "
+        "(id_user, username, password_hash, peran, aktif, dibuat_pada, "
+        "login_terakhir) "
+        f"SELECT {id_lama}, username, {hash_lama}, {peran_ekspresi}, "
+        f"{aktif_ekspresi}, {dibuat_ekspresi}, {login_lama} "
+        "FROM pengguna_lama"
+    )
+    conn.execute("DROP TABLE pengguna_lama")
+    _catat_log(
+        conn,
+        "MIGRASI",
+        "PENGGUNA",
+        None,
+        "Menyelaraskan tabel pengguna ke skema multi-peran terbaru.",
+    )
+
+
 def init_db(seed: bool = True) -> None:
     """Membuat skema, kursi awal, dan (opsional) data contoh pada database baru."""
     database_baru = not lokasi_database().exists()
     with koneksi() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SKEMA)
+        _pastikan_skema_pengguna(conn)
         _pastikan_counter(conn)
 
         jumlah_kursi = conn.execute("SELECT COUNT(*) AS n FROM kursi").fetchone()["n"]
@@ -411,6 +504,7 @@ def init_db(seed: bool = True) -> None:
             _isi_data_contoh(conn)
 
         _pastikan_jadwal(conn)
+        _pastikan_kolom_pelaku(conn)
         _sinkron_counter(conn)
 
 
@@ -523,27 +617,90 @@ def _validasi_username(
     return username_bersih
 
 
-def buat_pengguna(username: str, password_hash: str) -> dict[str, Any]:
+def validasi_peran(peran: str) -> str:
+    """Memastikan peran termasuk yang dikenal sistem."""
+    bersih = (peran or "").strip().lower()
+    if bersih not in PERAN_TERSEDIA:
+        raise KesalahanBisnis(
+            f"Peran '{peran}' tidak dikenal. Pilih salah satu: "
+            + ", ".join(PERAN_TERSEDIA)
+            + "."
+        )
+    return bersih
+
+
+def buat_pengguna(
+    username: str,
+    password_hash: str,
+    peran: str = "petugas",
+) -> dict[str, Any]:
     """Menambahkan akun pengguna baru. Password harus sudah di-hash."""
     if not password_hash:
         raise KesalahanBisnis("Hash password tidak boleh kosong.")
+    peran_bersih = validasi_peran(peran)
     with koneksi() as conn:
         username_bersih = _validasi_username(conn, username)
         cur = conn.execute(
-            "INSERT INTO pengguna (username, password_hash) VALUES (?, ?)",
-            (username_bersih, password_hash),
+            "INSERT INTO pengguna (username, password_hash, peran) "
+            "VALUES (?, ?, ?)",
+            (username_bersih, password_hash, peran_bersih),
         )
         _catat_log(
             conn,
             "TAMBAH",
             "PENGGUNA",
             username_bersih,
-            f"Menambahkan akun pengguna {username_bersih}.",
+            f"Menambahkan akun pengguna {username_bersih} dengan peran "
+            f"{peran_bersih}.",
         )
         row = conn.execute(
             "SELECT * FROM pengguna WHERE id_user = ?", (cur.lastrowid,)
         ).fetchone()
         return dict(row)
+
+
+def jumlah_admin_aktif(conn: sqlite3.Connection) -> int:
+    """Jumlah akun admin yang masih aktif."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) AS n FROM pengguna "
+            "WHERE aktif = 1 AND peran = 'admin'"
+        ).fetchone()["n"]
+    )
+
+
+def ubah_peran_pengguna(id_user: int, peran: str) -> dict[str, Any]:
+    """Mengubah peran akun tanpa menyisakan sistem tanpa admin aktif."""
+    peran_bersih = validasi_peran(peran)
+    with koneksi() as conn:
+        row = conn.execute(
+            "SELECT * FROM pengguna WHERE id_user = ?", (id_user,)
+        ).fetchone()
+        if not row:
+            raise KesalahanBisnis("Pengguna tidak ditemukan.")
+        if row["peran"] == peran_bersih:
+            return dict(row)
+        if row["peran"] == "admin" and row["aktif"] and jumlah_admin_aktif(conn) <= 1:
+            raise KesalahanBisnis(
+                "Peran admin aktif terakhir tidak dapat diubah. "
+                "Angkat akun lain menjadi admin terlebih dahulu."
+            )
+        conn.execute(
+            "UPDATE pengguna SET peran = ? WHERE id_user = ?",
+            (peran_bersih, id_user),
+        )
+        _catat_log(
+            conn,
+            "UBAH",
+            "PENGGUNA",
+            row["username"],
+            f"Mengubah peran {row['username']} dari {row['peran']} "
+            f"menjadi {peran_bersih}.",
+        )
+        updated = conn.execute(
+            "SELECT * FROM pengguna WHERE id_user = ?", (id_user,)
+        ).fetchone()
+        return dict(updated)
 
 
 def daftar_pengguna() -> list[dict[str, Any]]:
@@ -552,6 +709,11 @@ def daftar_pengguna() -> list[dict[str, Any]]:
             "SELECT * FROM pengguna ORDER BY username COLLATE NOCASE"
         ).fetchall()
         return [dict(row) for row in rows]
+
+
+def jumlah_pengguna() -> int:
+    with koneksi() as conn:
+        return int(conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"])
 
 
 def cari_pengguna(username: str) -> dict[str, Any] | None:
@@ -580,7 +742,11 @@ def jumlah_pengguna_aktif() -> int:
         )
 
 
-def ubah_password_pengguna(id_user: int, password_hash_baru: str) -> None:
+def ubah_password_pengguna(
+    id_user: int,
+    password_hash_baru: str,
+    catat_log: bool = True,
+) -> None:
     with koneksi() as conn:
         row = conn.execute(
             "SELECT * FROM pengguna WHERE id_user = ?", (id_user,)
@@ -591,13 +757,14 @@ def ubah_password_pengguna(id_user: int, password_hash_baru: str) -> None:
             "UPDATE pengguna SET password_hash = ? WHERE id_user = ?",
             (password_hash_baru, id_user),
         )
-        _catat_log(
-            conn,
-            "UBAH",
-            "PENGGUNA",
-            row["username"],
-            f"Mengubah password akun {row['username']}.",
-        )
+        if catat_log:
+            _catat_log(
+                conn,
+                "UBAH",
+                "PENGGUNA",
+                row["username"],
+                f"Mengubah password akun {row['username']}.",
+            )
 
 
 def atur_status_pengguna(id_user: int, aktif: bool) -> dict[str, Any]:
@@ -614,6 +781,10 @@ def atur_status_pengguna(id_user: int, aktif: bool) -> dict[str, Any]:
             if jumlah <= 1:
                 raise KesalahanBisnis(
                     "Akun pengguna aktif terakhir tidak dapat dinonaktifkan."
+                )
+            if row["peran"] == "admin" and jumlah_admin_aktif(conn) <= 1:
+                raise KesalahanBisnis(
+                    "Admin aktif terakhir tidak dapat dinonaktifkan."
                 )
         conn.execute(
             "UPDATE pengguna SET aktif = ? WHERE id_user = ?",
@@ -642,6 +813,11 @@ def hapus_pengguna(id_user: int) -> None:
         jumlah = conn.execute("SELECT COUNT(*) AS n FROM pengguna").fetchone()["n"]
         if jumlah <= 1:
             raise KesalahanBisnis("Akun pengguna terakhir tidak dapat dihapus.")
+        if row["peran"] == "admin" and row["aktif"] and jumlah_admin_aktif(conn) <= 1:
+            raise KesalahanBisnis(
+                "Admin aktif terakhir tidak dapat dihapus. "
+                "Angkat akun lain menjadi admin terlebih dahulu."
+            )
         conn.execute("DELETE FROM pengguna WHERE id_user = ?", (id_user,))
         _catat_log(
             conn,
@@ -1842,6 +2018,54 @@ def pemesanan_terbaru(limit: int = 6) -> list[dict[str, Any]]:
         return data
 
 
+def rekap_periode(
+    tanggal_dari: date | str,
+    tanggal_sampai: date | str,
+) -> dict[str, Any]:
+    """Rekap transaksi pada rentang tanggal keberangkatan tertentu."""
+    dari = tanggal_dari.isoformat() if isinstance(tanggal_dari, date) else str(tanggal_dari)
+    sampai = (
+        tanggal_sampai.isoformat()
+        if isinstance(tanggal_sampai, date)
+        else str(tanggal_sampai)
+    )
+    with koneksi() as conn:
+        total = conn.execute(
+            """
+            SELECT COUNT(*) AS transaksi,
+                   COALESCE(SUM(jumlah_pesan_tiket), 0) AS tiket,
+                   COALESCE(SUM(total_harga), 0) AS pendapatan
+            FROM pemesanan
+            WHERE tanggal_keberangkatan BETWEEN ? AND ?
+            """,
+            (dari, sampai),
+        ).fetchone()
+        per_rute = conn.execute(
+            """
+            SELECT r.kode_rute, r.kota_asal, r.kota_tujuan,
+                   COUNT(*) AS transaksi,
+                   SUM(p.jumlah_pesan_tiket) AS tiket,
+                   SUM(p.total_harga) AS pendapatan
+            FROM pemesanan p
+            JOIN rute r ON r.id_rute = p.id_rute
+            WHERE p.tanggal_keberangkatan BETWEEN ? AND ?
+            GROUP BY r.id_rute
+            ORDER BY pendapatan DESC, r.kode_rute
+            """,
+            (dari, sampai),
+        ).fetchall()
+
+    transaksi = int(total["transaksi"])
+    pendapatan = int(total["pendapatan"])
+    return {
+        "transaksi": transaksi,
+        "tiket": int(total["tiket"]),
+        "pendapatan": pendapatan,
+        "rata_rata": pendapatan // transaksi if transaksi else 0,
+        "per_rute": [dict(row) for row in per_rute],
+    }
+
+
 def pendapatan_per_tanggal(limit: int = 10) -> list[dict[str, Any]]:
     with koneksi() as conn:
         rows = conn.execute(
@@ -1901,9 +2125,10 @@ def daftar_log(
     if cari.strip():
         pola = f"%{cari.strip()}%"
         kondisi.append(
-            "(referensi LIKE ? OR keterangan LIKE ? OR aksi LIKE ? OR entitas LIKE ?)"
+            "(referensi LIKE ? OR keterangan LIKE ? OR aksi LIKE ? "
+            "OR entitas LIKE ? OR pelaku LIKE ?)"
         )
-        params.extend([pola, pola, pola, pola])
+        params.extend([pola, pola, pola, pola, pola])
     if entitas:
         kondisi.append("entitas = ?")
         params.append(entitas)

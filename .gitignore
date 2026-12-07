@@ -4,3 +4,5 @@ __pycache__/
 berkelana.db
 berkelana.db-wal
 berkelana.db-shm
+.freebuff/
+.cloud-attachments/

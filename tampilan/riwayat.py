@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
+import auth
 import components as ui
 import database as db
 from utils import (
@@ -197,6 +198,14 @@ def render() -> None:
 
     with st.expander("Lihat & unduh nota"):
         ui.nota(detail, f"nota_riwayat_{detail['kode_pemesanan']}")
+
+    if not auth.boleh("batal_pemesanan"):
+        with st.expander("Batalkan pemesanan"):
+            st.info(
+                "Peran Anda hanya dapat melihat riwayat. Pembatalan pemesanan "
+                "dilakukan oleh Administrator."
+            )
+        return
 
     with st.expander("Batalkan pemesanan"):
         st.markdown(

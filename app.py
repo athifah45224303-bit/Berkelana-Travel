@@ -49,16 +49,20 @@ _siapkan_aplikasi()
 ui.terapkan_css()
 
 HALAMAN = {
-    "Dashboard": dashboard.render,
-    "Pelanggan": pelanggan.render,
-    "Rute & Tarif": rute.render,
-    "Data Kursi": kursi.render,
-    "Pemesanan Tiket": pemesanan.render,
-    "Riwayat Pemesanan": riwayat.render,
-    "Log Aktivitas": log.render,
-    "Kelola Pengguna": pengguna.render,
-    "Kreator": kreator.render,
+    "Dashboard": ("lihat_dashboard", dashboard.render),
+    "Pelanggan": ("kelola_data", pelanggan.render),
+    "Rute & Tarif": ("kelola_data", rute.render),
+    "Data Kursi": ("kelola_data", kursi.render),
+    "Pemesanan Tiket": ("buat_pemesanan", pemesanan.render),
+    "Riwayat Pemesanan": ("lihat_riwayat", riwayat.render),
+    "Log Aktivitas": ("lihat_log", log.render),
+    "Kelola Pengguna": ("kelola_pengguna", pengguna.render),
+    "Kreator": ("lihat_kreator", kreator.render),
 }
+
+HALAMAN_TERSEDIA = [
+    nama for nama, (izin, _) in HALAMAN.items() if auth.boleh(izin)
+]
 
 with st.sidebar:
     ui.sidebar_brand()
@@ -67,10 +71,17 @@ if not auth.sudah_login():
     login.render()
     st.stop()
 
+db.set_pelaku(
+    auth.pengguna_sekarang(),
+    auth.label_peran(auth.peran_sekarang()),
+)
+
 with st.sidebar:
+    if st.session_state.get("navigasi_utama") not in HALAMAN_TERSEDIA:
+        st.session_state.pop("navigasi_utama", None)
     halaman = st.radio(
         "Navigasi",
-        options=list(HALAMAN),
+        options=HALAMAN_TERSEDIA,
         label_visibility="collapsed",
         key="navigasi_utama",
     )
@@ -90,11 +101,52 @@ with st.sidebar:
         f"<b>{tanggal_indo(date.today())}</b><br><br>{ringkasan_sidebar}"
     )
     st.caption("Database lokal: berkelana.db")
-    st.caption(f"Masuk sebagai **{auth.pengguna_sekarang()}**")
+    st.caption(
+        f"Masuk sebagai **{auth.pengguna_sekarang()}** · "
+        f"{auth.label_peran(auth.peran_sekarang())}"
+    )
+
+    with st.expander("Ganti kata sandi"):
+        with st.form("form_ganti_sandi_sendiri"):
+            sandi_lama = st.text_input(
+                "Kata sandi lama", type="password", key="sandi_lama"
+            )
+            sandi_baru = st.text_input(
+                "Kata sandi baru", type="password", key="sandi_baru"
+            )
+            sandi_ulang = st.text_input(
+                "Ulangi kata sandi baru",
+                type="password",
+                key="sandi_ulangi",
+            )
+            simpan_sandi = st.form_submit_button(
+                "Perbarui kata sandi", width="stretch"
+            )
+        if simpan_sandi:
+            if sandi_baru != sandi_ulang:
+                st.error("Konfirmasi kata sandi baru tidak sama.")
+            else:
+                try:
+                    auth.ganti_password(
+                        int(st.session_state[auth.KUNCI_ID]),
+                        sandi_lama,
+                        sandi_baru,
+                    )
+                except auth.KesalahanAutentikasi as exc:
+                    st.error(str(exc))
+                else:
+                    ui.set_flash("success", "Kata sandi berhasil diperbarui.")
+                    st.rerun()
+
     if st.button("Keluar", width="stretch", key="tombol_keluar"):
         db.catat_logout_pengguna(int(st.session_state[auth.KUNCI_ID]))
         auth.logout()
+        db.set_pelaku(None)
         st.rerun()
 
 ui.tampilkan_flash()
-HALAMAN[halaman]()
+izin, render_halaman = HALAMAN[halaman]
+if not auth.boleh(izin):
+    st.error("Peran Anda tidak memiliki akses ke halaman ini.")
+    st.stop()
+render_halaman()

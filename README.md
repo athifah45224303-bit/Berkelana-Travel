@@ -6,9 +6,14 @@ pemesanan tiket, memeriksa ketersediaan kursi, mencetak nota, serta mencari dan
 membatalkan transaksi.
 
 Aplikasi memakai **login username + password** dengan halaman **Masuk (sign in)**
-dan **Daftar (sign up)**, dan sepenuhnya berjalan lokal di komputer
+dan **Daftar (sign up)** yang hanya terbuka saat sistem belum punya akun, dan
+sepenuhnya berjalan lokal di komputer
 (SQLite tidak memerlukan server database terpisah). Password disimpan
 sebagai hash **bcrypt** (cost factor 12), bukan teks biasa.
+
+Setiap akun memiliki satu dari tiga **peran**: **Administrator**, **Petugas
+Loket**, atau **Pimpinan**. Menu dan tindakan yang tersedia menyesuaikan peran
+akun yang sedang masuk.
 
 ---
 
@@ -16,20 +21,20 @@ sebagai hash **bcrypt** (cost factor 12), bukan teks biasa.
 
 | Menu | Fitur |
 |---|---|
-| **Dashboard** | Ringkasan pelanggan, rute aktif, pemesanan, tiket, pendapatan, keberangkatan terdekat, rute populer, jadwal terpadat, dan grafik pendapatan. |
+| **Dashboard** | Ringkasan pelanggan, rute aktif, pemesanan, tiket, pendapatan, keberangkatan terdekat, rute populer, jadwal terpadat, grafik pendapatan, serta **laporan periode** (7/30 hari, bulan ini, atau rentang khusus) yang bisa diunduh CSV. |
 | **Pelanggan** | Tambah, cari, lihat detail, ubah, dan hapus pelanggan. Mencegah nama + nomor telepon ganda. |
 | **Rute & Tarif** | Tambah, cari, ubah rute/tarif/status, lihat tiga kode jadwal per rute, nonaktifkan jadwal tertentu (misalnya hanya pukul 07:00), dan hapus rute yang belum terpakai. Rute terpakai hanya boleh dinonaktifkan. |
 | **Data Kursi** | Denah kursi, tambah, cari, ubah nomor/status, dan hapus kursi yang belum terpakai. |
 | **Pemesanan Tiket** | Tambah pelanggan cepat, pilih pelanggan/rute/tanggal/kode jadwal, denah kursi real-time, pilih beberapa kursi, hitung total otomatis, simpan transaksi, dan unduh nota. |
 | **Riwayat Pemesanan** | Pencarian multi-kriteria, filter rute dan rentang tanggal, unduh CSV, detail transaksi, nota, dan pembatalan dengan konfirmasi. |
-| **Log Aktivitas** | Jejak audit otomatis untuk penambahan, perubahan, penghapusan, pembatalan data, dan aktivitas login. Bisa difilter dan diunduh CSV. |
-| **Kelola Pengguna** | Tambah akun petugas, nonaktifkan/aktifkan akses, ganti password, dan hapus akun. Akun terakhir tidak dapat dinonaktifkan atau dihapus. |
-| **Masuk & Daftar** | Halaman awal aplikasi dengan tab **Masuk** (sign in) dan **Daftar** (sign up). Password di-hash bcrypt. |
+| **Log Aktivitas** | Jejak audit otomatis untuk penambahan, perubahan, penghapusan, pembatalan data, dan aktivitas login. Setiap entri mencatat **pelaku** (username beserta perannya). Bisa difilter, dicari menurut pelaku, dan diunduh CSV. |
+| **Kelola Pengguna** | Khusus Administrator: tambah akun beserta perannya, ubah peran, nonaktifkan/aktifkan akses, **reset kata sandi pengguna lain tanpa perlu sandi lama**, dan hapus akun. Admin aktif terakhir tidak dapat diturunkan, dinonaktifkan, atau dihapus. |
+| **Masuk** | Halaman awal aplikasi. Pendaftaran mandiri hanya muncul saat belum ada akun: akun pertama otomatis menjadi Administrator, lalu pendaftaran ditutup dan akun baru dibuat lewat **Kelola Pengguna**. Password di-hash bcrypt. |
 | **Kreator** | Identitas tim penyusun: institusi, jurusan, program studi, kelas, dan empat anggota kelompok. Bisa diunduh sebagai teks. |
 
 ### Yang sengaja tidak dibuat (sesuai ruang lingkup)
 
-- Pembagian hak akses / role bertingkat (seluruh akun setara)
+- Hak akses per data (mis. petugas hanya boleh melihat transaksinya sendiri)
 - Pemesanan mandiri oleh pelanggan
 - Pembayaran digital/integrasi bank
 - Refund otomatis (pengembalian dana di luar sistem)
@@ -73,17 +78,45 @@ Browser akan terbuka otomatis pada alamat `http://localhost:8501`.
 
 ### 5. Daftar atau masuk
 
-Halaman awal aplikasi punya dua tab:
+Pendaftaran akun dibatasi:
 
-- **🔑 Masuk** — sign in dengan username + password yang sudah terdaftar.
-- **📝 Daftar** — sign up, membuat akun baru langsung aktif dan otomatis masuk.
+- **Saat tabel `pengguna` masih kosong**, tab **Daftar** dibuka lebih dulu.
+  Akun pertama otomatis menjadi **Administrator**.
+- **Setelah ada akun**, pendaftaran mandiri ditutup: halaman hanya menampilkan
+  form **Masuk**, dan akun baru hanya dapat dibuat Administrator melalui menu
+  **Kelola Pengguna** beserta perannya.
 
 Password minimal 8 karakter dan disimpan sebagai hash bcrypt, tidak pernah
-dalam bentuk teks biasa. Saat tabel `pengguna` masih kosong, tab **Daftar**
-dibuka lebih dulu karena belum ada akun yang bisa masuk.
+dalam bentuk teks biasa. Administrator dapat **mereset sandi pengguna lain**
+dari menu **Kelola Pengguna** tanpa perlu tahu sandi lama, sedangkan setiap
+pengguna dapat mengganti sandinya sendiri lewat panel **Ganti kata sandi** di
+sidebar dengan memasukkan sandi lama.
 
-PETUGAS yang sudah masuk juga dapat menambah, menonaktifkan, atau menghapus
-akun lain melalui menu **Kelola Pengguna**.
+### Peran dan hak akses
+
+| Peran | Menu | Boleh melakukan |
+|---|---|---|
+| **Administrator** | Semua menu | Semua tindakan, termasuk kelola akun, lihat log, dan pembatalan pemesanan. |
+| **Petugas Loket** | Dashboard, Pelanggan, Rute & Tarif, Data Kursi, Pemesanan Tiket, Riwayat, Log Aktivitas, Kreator | Tambah/ubah data master dan membuat pemesanan, serta memeriksa Log Aktivitas untuk melihat siapa yang membatalkan transaksi. Tidak bisa membatalkan pemesanan atau mengelola akun. |
+| **Pimpinan** | Dashboard, Riwayat Pemesanan, Log Aktivitas, Kreator | Hanya melihat (tanpa menambah, mengubah, membatalkan, atau mengelola akun). |
+
+### Kesesuaian dengan roadmap P09–P15
+
+| Pertemuan | Target | Status di proyek |
+|---|---|---|
+| **P09** | Catat transaksi dengan nota dan rincian | Pemesanan tiket, nota, dan rincian kursi/tarif |
+| **P10** | Status, rekap, filter riwayat, unduh CSV | Pembatalan, filter multi-kriteria, metrik rekap, CSV riwayat & log |
+| **P11** | Masuk, keluar, ganti sandi, hash sandi | Login bcrypt, logout, **ganti kata sandi sendiri** untuk semua peran, **reset sandi oleh Administrator** tanpa sandi lama, sandi salah ditolak |
+| **P12** | Atur izin peran, catat pelaku | Tiga peran dengan guard berlapis, kolom **Pelaku** (username + peran) di log |
+| **P13** | Dasbor dan laporan per periode | Dasbor indikator + **laporan periode** dengan unduh CSV |
+| **P14** | Uji aplikasi | 95 tes otomatis (`unittest` + `AppTest`), termasuk uji izin antarmuka |
+| **P15** | Siapkan demo | Jalankan `streamlit run app.py`, akun awal dari pendaftaran pertama |
+
+Izin diperiksa di tiga lapis: menu sidebar difilter sesuai peran, halaman
+diperiksa ulang sebelum dirender, dan aksi penting (mis. pembatalan pemesanan
+dan pengelolaan akun) diperiksa saat dijalankan. Peran dibaca dari database
+setiap kali, sehingga perubahan peran, penonaktifan, atau penghapusan akun
+langsung berlaku pada sesi yang sedang berjalan.
 
 ### Data contoh
 
@@ -118,14 +151,15 @@ rute, dan transaksi dapat ditambahkan melalui aplikasi.
 
 ## 🧪 Menjalankan Pengujian
 
-Pengujian aturan bisnis menggunakan `unittest` dan database sementara, sehingga
-tidak mengubah data aplikasi:
+Pengujian aturan bisnis dan izin antarmuka menggunakan `unittest` (dengan
+`streamlit.testing.v1.AppTest` untuk halaman Streamlit) serta database
+sementara, sehingga tidak mengubah data aplikasi:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Cakupan pengujian (56 skenario):
+Cakupan pengujian (95 skenario):
 
 - Pelanggan ganda dan validasi nomor telepon
 - Validasi rute (kota asal ≠ tujuan, tarif > 0, rute ganda ditolak)
@@ -151,8 +185,27 @@ Cakupan pengujian (56 skenario):
 - Username ganda (tidak peka huruf besar/kecil) dan username berpola terlarang ditolak
 - Login berhasil, login gagal, akun nonaktif ditolak, logout menutup sesi
 - Ganti password: password lama salah dan password baru sama dengan lama ditolak
+- Reset kata sandi oleh Administrator tanpa sandi lama; sandi lama tidak berlaku lagi dan pelakunya tercatat di log
+- Reset sandi ditolak untuk Petugas/Pimpinan dan untuk sesi kosong, sehingga hanya Administrator yang bisa melakukannya
 - Akun terakhir tidak dapat dinonaktifkan maupun dihapus
 - Waktu login terakhir tercatat pada tabel `pengguna`
+- Peran akun baru (default Petugas Loket) dan penolakan peran tak dikenal
+- Perubahan peran serta larangan menurunkan/menonaktifkan/menghapus admin aktif terakhir
+- Sesi menyimpan peran dan logout membersihkannya
+- Matriks izin tiap peran (lihat, kelola data, batal pemesanan, kelola pengguna)
+- Pendaftaran mandiri: akun pertama menjadi Administrator lalu pendaftaran ditutup
+- Perubahan peran langsung berlaku, sedangkan akun nonaktif/dihapus langsung keluar sesi
+- Uji antarmuka dengan `streamlit.testing.v1.AppTest`: menu tiap peran
+  (Administrator/Petugas/Pimpinan) dan halaman yang tidak berizin
+- Uji antarmuka: Kelola Pengguna tertutup bagi Petugas & Pimpinan, terbuka bagi Administrator
+- Uji antarmuka: Administrator mereset sandi pengguna lain dari Kelola Pengguna; akun sendiri memakai panel sidebar
+- Uji antarmuka: kolom Pelaku tampil di Log Aktivitas dan bisa dibuka Petugas
+- Uji antarmuka: tombol pembatalan pemesanan tidak ada untuk Petugas & Pimpinan
+- Log mencatat pelaku sebagai `username (peran)`; tanpa sesi memakai `sistem`
+- Rekap laporan periode cocok dengan daftar pemesanan (total, per rute, rata-rata, periode kosong)
+- Dasbor menampilkan laporan periode dan unduhan CSV; setiap peran bisa mengganti sandi sendiri
+- Verifikasi hash PBKDF2 versi lama dan kenaikannya ke bcrypt saat login
+- Migrasi tabel `pengguna` versi lama tanpa kehilangan akun
 
 ---
 
@@ -347,7 +400,12 @@ Trigger `trg_cegah_kursi_ganda` menolak kursi yang sama pada kombinasi
 ## 🔐 Catatan
 
 - Autentikasi memakai username + password dengan hash bcrypt (cost factor 12,
-  salt acak per password). Seluruh akun setara, belum ada pembagian role.
+  salt acak per password). Setiap akun memiliki peran `admin`, `petugas`, atau
+  `pimpinan` pada kolom `peran` tabel `pengguna`.
+- Database lama dimigrasikan otomatis saat aplikasi dijalankan: tabel
+  `pengguna` diselaraskan ke skema sekarang (kolom `peran` ditambahkan), akun
+  lama tetap bisa masuk. Password lama berformat PBKDF2 tetap diterima lalu
+  dinaikkan menjadi hash bcrypt saat login berikutnya.
 - Sesi login disimpan di `st.session_state`; menutup tab/browser mengakhiri sesi.
 - Semua data tersimpan di `berkelana.db` pada folder proyek.
 - Pembayaran, refund, dan pengiriman tiket dilakukan di luar sistem.

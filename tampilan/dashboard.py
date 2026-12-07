@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
 
 import components as ui
 import database as db
-from utils import tanggal_indo
+from utils import rupiah, tanggal_indo
+
+PERIODE = ("7 hari terakhir", "30 hari terakhir", "Bulan ini", "Rentang khusus")
 
 
 def render() -> None:
@@ -150,6 +152,76 @@ def render() -> None:
             df_pendapatan = df_pendapatan.set_index("tanggal")[["pendapatan"]]
             df_pendapatan.columns = ["Pendapatan (Rp)"]
             st.area_chart(df_pendapatan, color="#5c9fd6", height=235)
+
+    ui.judul_bagian(
+        "Laporan periode",
+        "Rekap transaksi berdasarkan tanggal keberangkatan",
+    )
+    with st.container(border=True):
+        hari_ini = date.today()
+        kiri_o, kanan_o = st.columns([1, 1.4])
+        periode = kiri_o.selectbox("Periode", PERIODE, key="periode_laporan")
+        if periode == "7 hari terakhir":
+            dari, sampai = hari_ini - timedelta(days=6), hari_ini
+        elif periode == "30 hari terakhir":
+            dari, sampai = hari_ini - timedelta(days=29), hari_ini
+        elif periode == "Bulan ini":
+            dari, sampai = hari_ini.replace(day=1), hari_ini
+        else:
+            rentang = kanan_o.date_input(
+                "Rentang tanggal keberangkatan",
+                value=(hari_ini - timedelta(days=30), hari_ini),
+                format="DD/MM/YYYY",
+                key="rentang_laporan",
+            )
+            if isinstance(rentang, (tuple, list)) and len(rentang) == 2:
+                dari, sampai = rentang
+            else:
+                dari, sampai = hari_ini - timedelta(days=30), hari_ini
+
+    rekap = db.rekap_periode(dari, sampai)
+    kolom_laporan = st.columns(4)
+    with kolom_laporan[0]:
+        ui.metrik("Transaksi", f"{rekap['transaksi']:,}".replace(",", "."), "Pada periode ini")
+    with kolom_laporan[1]:
+        ui.metrik("Tiket", f"{rekap['tiket']:,}".replace(",", "."), "Total tiket terjual")
+    with kolom_laporan[2]:
+        ui.metrik(
+            "Pendapatan",
+            rupiah(rekap["pendapatan"]),
+            f"Rata-rata {rupiah(rekap['rata_rata'])} per transaksi",
+            aksen=True,
+        )
+    with kolom_laporan[3]:
+        ui.metrik(
+            "Rute terlibat",
+            f"{len(rekap['per_rute'])}",
+            f"{tanggal_indo(dari)} — {tanggal_indo(sampai)}",
+        )
+
+    if not rekap["per_rute"]:
+        ui.empty_state(
+            "Tidak ada transaksi", "Pilih periode lain atau buat pemesanan baru."
+        )
+    else:
+        df_rekap = pd.DataFrame(rekap["per_rute"])
+        tabel_rekap = pd.DataFrame(
+            {
+                "Kode": df_rekap["kode_rute"],
+                "Rute": df_rekap["kota_asal"] + " → " + df_rekap["kota_tujuan"],
+                "Transaksi": df_rekap["transaksi"],
+                "Tiket": df_rekap["tiket"],
+                "Pendapatan": df_rekap["pendapatan"].map(rupiah),
+            }
+        )
+        st.dataframe(tabel_rekap, hide_index=True, width="stretch")
+        st.download_button(
+            "Unduh laporan periode (.csv)",
+            data=tabel_rekap.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"laporan-{dari}-{sampai}.csv",
+            mime="text/csv",
+            key="unduh_laporan_periode",
+        )
 
     st.markdown(
         """

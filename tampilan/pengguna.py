@@ -16,6 +16,7 @@ def _tabel_pengguna(data: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "Username": df["username"],
+            "Peran": df["peran"].map(auth.label_peran),
             "Status": df["aktif"].map(lambda x: "Aktif" if x else "Nonaktif"),
             "Dibuat": df["dibuat_pada"].map(lambda x: waktu_lengkap(x)),
             "Login terakhir": df["login_terakhir"].map(
@@ -32,6 +33,12 @@ def _form_tambah() -> None:
             placeholder="Contoh: diza",
             help="3-30 karakter: huruf, angka, titik, garis bawah, atau tanda hubung.",
         )
+        peran = st.selectbox(
+            "Peran *",
+            options=list(auth.PERAN),
+            format_func=auth.label_peran,
+            help="Menentukan menu dan tindakan yang boleh dilakukan akun ini.",
+        )
         password = st.text_input(
             "Password *",
             type="password",
@@ -47,7 +54,7 @@ def _form_tambah() -> None:
         st.error("Konfirmasi password tidak sama dengan password.")
         return
     try:
-        baru = auth.buat_akun(username, password)
+        baru = auth.buat_akun(username, password, peran=peran)
     except db.KesalahanBisnis as exc:
         st.error(str(exc))
         return
@@ -58,31 +65,57 @@ def _form_tambah() -> None:
     st.rerun()
 
 
-def _form_ganti_password(pengguna: dict) -> None:
-    with st.form(f"form_ganti_password_{pengguna['id_user']}"):
-        lama = st.text_input("Password lama *", type="password")
-        baru = st.text_input("Password baru *", type="password")
-        konfirmasi = st.text_input("Ulangi password baru *", type="password")
-        simpan = st.form_submit_button("Simpan password baru", type="primary")
+def _form_reset_password(pengguna: dict) -> None:
+    st.caption(
+        f"Tetapkan kata sandi baru untuk **{pengguna['username']}** tanpa "
+        "perlu kata sandi lama. Berguna saat pengguna lupa sandi."
+    )
+    with st.form(f"form_reset_sandi_{pengguna['id_user']}"):
+        baru = st.text_input(
+            "Kata sandi baru *",
+            type="password",
+            key=f"reset_sandi_{pengguna['id_user']}",
+        )
+        konfirmasi = st.text_input(
+            "Ulangi kata sandi baru *",
+            type="password",
+            key=f"reset_ulangi_{pengguna['id_user']}",
+        )
+        st.caption(
+            "Minimal 8 karakter. Kata sandi di-hash bcrypt dan tidak disimpan "
+            "sebagai teks biasa."
+        )
+        simpan = st.form_submit_button("Reset kata sandi", type="primary")
 
     if not simpan:
         return
     if baru != konfirmasi:
-        st.error("Konfirmasi password baru tidak sama.")
+        st.error("Konfirmasi kata sandi baru tidak sama.")
         return
     try:
-        auth.ganti_password(pengguna["id_user"], lama, baru)
-    except auth.KesalahanAutentikasi as exc:
+        auth.reset_password(pengguna["id_user"], baru)
+    except (auth.KesalahanAutentikasi, db.KesalahanBisnis) as exc:
         st.error(str(exc))
         return
-    ui.set_flash("success", f"Password {pengguna['username']} berhasil diganti.")
+    ui.set_flash(
+        "success",
+        f"Kata sandi {pengguna['username']} berhasil direset. "
+        "Sampaikan sandi baru kepada pemilik akun.",
+    )
     st.rerun()
 
 
 def render() -> None:
+    if not auth.boleh("kelola_pengguna"):
+        ui.page_header("Kelola Pengguna", "Halaman ini hanya untuk Administrator.")
+        st.warning(
+            "Peran Anda tidak memiliki izin mengelola akun pengguna."
+        )
+        return
+
     ui.page_header(
         "Kelola Pengguna",
-        "Tambah akun petugas, nonaktifkan akses, dan ganti password.",
+        "Tambah akun, atur peran, nonaktifkan akses, dan reset kata sandi.",
     )
 
     semua = db.daftar_pengguna()
@@ -164,6 +197,40 @@ def render() -> None:
                 )
             )
 
+            st.markdown("##### Peran akun")
+            if adalah_saya:
+                st.info(
+                    "Peran akun yang sedang digunakan tidak dapat diubah dari "
+                    "halaman ini."
+                )
+            else:
+                peran_awal = (
+                    pilih["peran"] if pilih["peran"] in auth.PERAN else "petugas"
+                )
+                peran_baru = st.selectbox(
+                    "Peran",
+                    options=list(auth.PERAN),
+                    index=list(auth.PERAN).index(peran_awal),
+                    format_func=auth.label_peran,
+                    key=f"peran_pengguna_{pilih['id_user']}",
+                )
+                if st.button(
+                    "Simpan peran",
+                    key=f"simpan_peran_{pilih['id_user']}",
+                    disabled=peran_baru == peran_awal,
+                ):
+                    try:
+                        db.ubah_peran_pengguna(pilih["id_user"], peran_baru)
+                    except db.KesalahanBisnis as exc:
+                        st.error(str(exc))
+                    else:
+                        ui.set_flash(
+                            "success",
+                            f"Peran {pilih['username']} menjadi "
+                            f"{auth.label_peran(peran_baru)}.",
+                        )
+                        st.rerun()
+
             with st.expander("Hapus pengguna"):
                 if len(semua) <= 1:
                     st.info("Akun pengguna terakhir tidak dapat dihapus.")
@@ -192,8 +259,14 @@ def render() -> None:
                             st.rerun()
 
         with kanan:
-            st.markdown("##### Ganti password")
-            _form_ganti_password(pilih)
+            st.markdown("##### Reset kata sandi")
+            if adalah_saya:
+                st.info(
+                    "Akun yang sedang digunakan diganti sandinya lewat panel "
+                    "**Ganti kata sandi** di sidebar."
+                )
+            else:
+                _form_reset_password(pilih)
 
             st.markdown("##### Status akun")
             if adalah_saya:
