@@ -32,6 +32,39 @@ class KesalahanBisnis(Exception):
     """Kesalahan yang berasal dari aturan bisnis dan aman ditampilkan ke pengguna."""
 
 
+_BASE_DIR_WRITABLE: "bool | None" = None
+
+
+def _base_dir_writable() -> bool:
+    """Uji nyata apakah BASE_DIR dapat ditulis (termasuk oleh SQLite)."""
+    global _BASE_DIR_WRITABLE
+    if _BASE_DIR_WRITABLE is not None:
+        return _BASE_DIR_WRITABLE
+    probe = BASE_DIR / ".berkelana_write_test"
+    try:
+        probe.write_text("x")
+        probe.unlink()
+    except OSError:
+        _BASE_DIR_WRITABLE = False
+        return False
+    probe_db = BASE_DIR / ".berkelana_probe.db"
+    try:
+        conn = sqlite3.connect(str(probe_db), timeout=5)
+        conn.execute("CREATE TABLE IF NOT EXISTS _probe (x INTEGER)")
+        conn.execute("DROP TABLE _probe")
+        conn.commit()
+        conn.close()
+        _BASE_DIR_WRITABLE = True
+    except sqlite3.OperationalError:
+        _BASE_DIR_WRITABLE = False
+    finally:
+        try:
+            probe_db.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return _BASE_DIR_WRITABLE
+
+
 def lokasi_database() -> Path:
     """Lokasi file database. Dapat diubah lewat env BERKELANA_DB (untuk pengujian).
 
@@ -40,9 +73,8 @@ def lokasi_database() -> Path:
     """
     if "BERKELANA_DB" in os.environ:
         return Path(os.environ["BERKELANA_DB"])
-    kandidat = BASE_DIR / NAMA_FILE_DATABASE
-    if os.access(BASE_DIR, os.W_OK):
-        return kandidat
+    if _base_dir_writable():
+        return BASE_DIR / NAMA_FILE_DATABASE
     return Path(tempfile.gettempdir()) / NAMA_FILE_DATABASE
 
 
