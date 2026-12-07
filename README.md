@@ -109,7 +109,7 @@ sidebar dengan memasukkan sandi lama.
 | **P11** | Masuk, keluar, ganti sandi, hash sandi | Login bcrypt, logout, **ganti kata sandi sendiri** untuk semua peran, **reset sandi oleh Administrator** tanpa sandi lama, sandi salah ditolak |
 | **P12** | Atur izin peran, catat pelaku | Tiga peran dengan guard berlapis, kolom **Pelaku** (username + peran) di log |
 | **P13** | Dasbor dan laporan per periode | Dasbor indikator + **laporan periode** dengan unduh CSV |
-| **P14** | Uji aplikasi | 99 tes otomatis (`unittest` + `AppTest`), termasuk uji izin antarmuka |
+| **P14** | Uji aplikasi | 100 tes otomatis (`unittest` + `AppTest`), termasuk uji izin antarmuka |
 | **P15** | Siapkan demo | Jalankan `streamlit run app.py`, akun awal dari pendaftaran pertama |
 
 Izin diperiksa di tiga lapis: menu sidebar difilter sesuai peran, halaman
@@ -159,7 +159,7 @@ sementara, sehingga tidak mengubah data aplikasi:
 python -m unittest discover -s tests -v
 ```
 
-Cakupan pengujian (99 skenario):
+Cakupan pengujian (100 skenario):
 
 - Pelanggan ganda dan validasi nomor telepon
 - Validasi rute (kota asal ≠ tujuan, tarif > 0, rute ganda ditolak)
